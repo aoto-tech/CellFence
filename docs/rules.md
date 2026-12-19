@@ -18,7 +18,7 @@ For representative valid and invalid test fixtures demonstrating these rules, se
 | `CELLFENCE_UNOWNED_IMPORT_TARGET` | A cell imports governed source that no cell owns |
 | `CELLFENCE_IMPORT_TARGET_OUTSIDE_ROOT` | A source import resolved to a real file outside the repository root |
 | `CELLFENCE_PUBLIC_ENTRY_OUTSIDE_OWNERSHIP` | A public entry or public path is outside the declaring cell's owned paths |
-| `CELLFENCE_ARTIFACT_OUTSIDE_OWNERSHIP` | A non-external produced artifact lane is outside the producer's owned paths |
+| `CELLFENCE_ARTIFACT_OUTSIDE_OWNERSHIP` | A non-external produced artifact lane is outside the producer's owned paths. [Walkthrough](#cellfence_artifact_outside_ownership-walkthrough) |
 | `CELLFENCE_SYMLINK_TARGET_OUTSIDE_OWNERSHIP` | A governed symlink points outside its owning cell, outside the repository, or cannot be resolved |
 | `CELLFENCE_PRIVATE_IMPORT` | Cross-cell import of private implementation |
 | `CELLFENCE_UNDECLARED_CONSUMER` | Cross-cell dependency missing from the consumer manifest. [Walkthrough](#cellfence_undeclared_consumer-walkthrough) |
@@ -81,6 +81,36 @@ For representative valid and invalid test fixtures demonstrating these rules, se
 | `CELLFENCE_DOC_UNKNOWN_CELL` | A stamped architecture document references a cell that is not in the manifest |
 | `CELLFENCE_DOC_SURFACE_STALE` | A stamped architecture document no longer matches the current cell public surface |
 | `CELLFENCE_MUTATION_SCORE_BELOW_THRESHOLD` | Mutation testing score is below the configured minimum |
+
+## `CELLFENCE_ARTIFACT_OUTSIDE_OWNERSHIP` walkthrough
+
+In [artifact-outside-ownership](../fixtures/invalid/artifact-outside-ownership/),
+cell `a` has a valid [public entry](../fixtures/invalid/artifact-outside-ownership/src/a/public.ts).
+The conflict is entirely in the [manifest](../fixtures/invalid/artifact-outside-ownership/cellfence.manifest.json):
+
+| Declaration on cell `a` | Pattern | What it covers |
+| --- | --- | --- |
+| `ownedPaths` | `src/a/**` | Files below the cell's source directory |
+| `producesArtifacts` lane `shared` | `artifacts/shared/**` | A sibling tree at the repository root |
+
+Declaring an output lane does not grant ownership of its destination.
+CellFence can detect this mismatch before any output file exists.
+
+After `npm ci` and `npm run build`, run from the repository root:
+
+```sh
+node packages/cli/dist/index.js check --root fixtures/invalid/artifact-outside-ownership --format markdown
+```
+
+The check exits **1** and locates `CELLFENCE_ARTIFACT_OUTSIDE_OWNERSHIP`
+at `artifacts/shared/**`, not at the public entry. The [expected result](../fixtures/invalid/artifact-outside-ownership/expected-result.json)
+also lists the separate `CELLFENCE_OWNERSHIP_COVERAGE_DISABLED` warning.
+
+To distinguish ownership from file existence, change only the lane pattern
+to `src/a/artifacts/shared/**` in a temporary copy and rerun with that
+copy as `--root`. The check exits **0**. The coverage warning remains,
+and `CELLFENCE_PATTERN_MATCHES_NOTHING` now warns that the in-scope
+pattern has no matching file. Leave the original fixture unchanged.
 
 ## `CELLFENCE_UNDECLARED_CONSUMER` walkthrough
 
