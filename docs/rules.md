@@ -15,7 +15,7 @@ For representative valid and invalid test fixtures demonstrating these rules, se
 | `CELLFENCE_OWNERSHIP_OVERLAP` | Overlapping declared ownership paths |
 | `CELLFENCE_OWNERSHIP_COVERAGE_DISABLED` | Strict ownership coverage is disabled, so source outside ownedPaths can escape checks |
 | `CELLFENCE_UNOWNED_SOURCE` | Strict governance found source matched by `governance.include` that no cell owns |
-| `CELLFENCE_UNOWNED_IMPORT_TARGET` | A cell imports governed source that no cell owns |
+| `CELLFENCE_UNOWNED_IMPORT_TARGET` | A cell imports governed source that no cell owns. [Walkthrough](#cellfence_unowned_import_target-walkthrough) |
 | `CELLFENCE_IMPORT_TARGET_OUTSIDE_ROOT` | A source import resolved to a real file outside the repository root |
 | `CELLFENCE_PUBLIC_ENTRY_OUTSIDE_OWNERSHIP` | A public entry or public path is outside the declaring cell's owned paths |
 | `CELLFENCE_ARTIFACT_OUTSIDE_OWNERSHIP` | A non-external produced artifact lane is outside the producer's owned paths |
@@ -183,3 +183,30 @@ Repositories can disable unused built-in resource adapters so CellFence does not
 ```
 
 Supported keys are `file`, `http`, `queue`, `sql-literal`, `prisma`, `typeorm`, `drizzle`, `query-builder`, `bullmq`, `kafkajs`, `nestjs`, `fastify`, `django`, `fastapi`, `sqlalchemy`, and `celery`. Omitted adapters default to `on`.
+
+## `CELLFENCE_UNOWNED_IMPORT_TARGET` walkthrough
+
+In the [unowned target fixture](../fixtures/invalid/unowned-import-target/),
+the import resolves successfully. The [manifest](../fixtures/invalid/unowned-import-target/cellfence.manifest.json)
+requires ownership across `src/**`, but the two cells own only `src/a/**`
+and `src/b/**`. Follow the import from `b` to see why two errors appear.
+
+From the repository root after `npm ci` and `npm run build`:
+
+```sh
+node packages/cli/dist/index.js check --root fixtures/invalid/unowned-import-target --format markdown
+```
+
+The check exits **1** with [two expected errors](../fixtures/invalid/unowned-import-target/expected-result.json)
+and no warnings:
+
+| Location | Rule | What to investigate |
+| --- | --- | --- |
+| [src/b/public.ts:1](../fixtures/invalid/unowned-import-target/src/b/public.ts#L1) | `CELLFENCE_UNOWNED_IMPORT_TARGET` | Cell `b` imports `../unowned/secret`. Which cell should provide that dependency? |
+| [src/unowned/secret.ts](../fixtures/invalid/unowned-import-target/src/unowned/secret.ts) | `CELLFENCE_UNOWNED_SOURCE` | The file is governed even if nobody imports it. Which ownership pattern should cover it? |
+
+To isolate the two checks, replace the contents of `src/b/public.ts` with
+`export const b = true;` in a temporary copy and point `--root` there.
+The import finding disappears. The check still exits **1** because the
+unreferenced file remains unowned. In a real project, establish who owns
+the file before deciding which public entry consumers should use.
